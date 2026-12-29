@@ -1,0 +1,17 @@
+{
+  "name": "wuxing-fps",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node verify.mjs"
+  },
+  "dependencies": {
+    "ws": "8.18.3",
+    "qrcode-terminal": "0.12.0",
+    "three": "0.170.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
