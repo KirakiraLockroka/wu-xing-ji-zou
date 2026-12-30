@@ -43,6 +43,7 @@ wss.on('connection',ws=>{
   if(!s)return
   if(m.type==='leave'){drop(s);s=null;ws.close();return}
   const p=s.room.world.players[s.id]
+  if(m.type==='infinite'&&s.room.practice){s.room.world.infinite=!!m.value;return}
   if(m.type==='equip'&&s.room.practice&&!p.dead&&!p.guard&&!p.sheathe&&valid(m.hero,5)&&[0,1,2,3,6,9].includes(m.gun)&&[4,5,8].includes(m.blade)&&Date.now()-(s.equipped||0)>500){
  const w=s.room.world;activate(w);const q=add(w,p.id,p.name,m.hero,m.gun,m.blade);for(const k of ['x','y','z','yaw','pitch','score','ground','airJump','deaths'])q[k]=p[k];q.secondary=m.secondary===1?1:0;q.slot=valid(m.slot,3)?m.slot:0;s.equipped=Date.now();if(valid(m.demo,5))seedField(w,q,m.demo);return}
    if(m.type==='bots'&&s.id===s.room.world.host&&valid(m.count,8)&&valid(m.level,3)){const r=s.room;r.world.count=m.count;r.world.level=m.level;activate(r.world);fillBots(r.world,r.members.size);return}

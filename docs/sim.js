@@ -73,6 +73,63 @@ function trace(o,d){let x=Math.floor(o.x),y=Math.floor(o.y),z=Math.floor(o.z),di
  const i=Math.sign(d.x),j=Math.sign(d.y),k=Math.sign(d.z),dx=Math.abs(1/d.x),dy=Math.abs(1/d.y),dz=Math.abs(1/d.z)
  let a=i?(x+(i>0)-o.x)/d.x:Infinity,b=j?(y+(j>0)-o.y)/d.y:Infinity,c=k?(z+(k>0)-o.z)/d.z:Infinity
  for(let n=0;n<320&&distance<=165;n++){const block=cell(x,y,z);if(block)return {block,distance};if(a<=b&&a<=c){distance=a;a+=dx;x+=i}else if(b<=c){distance=b;b+=dy;y+=j}else{distance=c;c+=dz;z+=k}}}
+// Heavy sniper k6: a straight ray passes thin destructible cover but normal
+// solid walls (>= 2 m of continuous material) still stop it. Each pierced cover
+// object keeps its own damage, diluted 15% per object pierced before it:
+// 100% -> 85% -> 72.25% ... (floor 25%). Players in line are struck too: the
+// first player takes 100%, each further pierced cover/shooter pass dilutes the
+// next target by 15%. Other weapons are unchanged.
+const pierceDecay=.85
+// Ray interval [near,far] inside a solid box, or null.
+function span(o,d,b){if(b.gone)return null
+  let near=0,far=Infinity
+  for(const [ax,sz] of [['x','w'],['y','h'],['z','d']]){
+    const delta=b[ax]-o[ax],half=b[sz]/2,v=d[ax]
+    if(Math.abs(v)<1e-8){if(Math.abs(delta)>half)return null;continue}
+    const a=(delta-half)/v,c=(delta+half)/v
+    near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c))
+    if(near>far)return null
+  }
+  return {near,far}
+}
+function firstSolid(w,o,d,limit){ // nearest rock/voxel in [0,limit]
+  let best=null
+  for(const r of w.rocks){const sp=span(o,d,r);if(sp&&sp.near<=limit+1e-6&&(!best||sp.near<best.near))best={b:r,...sp}}
+  const h=trace(o,d)
+  if(h&&h.block.voxel&&!h.block.gone&&h.distance<=limit+1e-6&&(!best||h.distance<best.near))
+    best={b:h.block,near:h.distance,far:farVoxel(w,o,d,h.block,h.distance)}
+  return best
+}
+function farVoxel(w,o,d,block,near){ // exit distance of the contiguous voxel run
+  let far=near,x=Math.floor(o.x+d.x*(near+1e-4)),y=Math.floor(o.y+d.y*(near+1e-4)),z=Math.floor(o.z+d.z*(near+1e-4)),last=null
+  for(let n=0;n<32;n++){const c=cell(x,y,z);if(!c||c===last)break;last=c
+    const sp=span(o,d,c);if(!sp)break;far=Math.max(far,sp.far);x=Math.floor(o.x+d.x*(far+1e-4));y=Math.floor(o.y+d.y*(far+1e-4));z=Math.floor(o.z+d.z*(far+1e-4))}
+  return far
+}
+function heavyRay(w,origin,d,shooter){ // shooter excluded, full penetration path up to 160 m
+  const players=[];for(const q of Object.values(w.players))if(q!==shooter&&!q.dead&&intersect(origin,d,body(q))>1e-4){const t=intersect(origin,d,body(q));if(t<=160)players.push({q,t})}
+  players.sort((a,b)=>a.t-b.t)
+  const events=[],seen=new Set,seenWalls=new Set;let t=0,limit=160,guard=0
+  const passPlayers=at=>{for(const pl of players)if(pl.t>t+1e-6&&pl.t<at-1e-6&&!seen.has(pl.q.id))
+    {seen.add(pl.q.id);events.push({kind:'player',p:pl.q,t:pl.t})}}
+  while(t<limit-1e-5&&guard++<48){
+    const from=along(origin,d,t),remain=limit-t
+    const h=trace(from,d)
+    const geo=firstSolid(w,from,d,Math.min(remain,solidDistance(w,from,d)))
+    // first thing on the ray: rock/voxel at near, or bare trace wall, or open air
+    const hit=geo|| (h&&h.distance<remain? {b:h.block,near:h.distance,far:h.distance}:null)
+    if(!hit){passPlayers(limit);t+=remain;break}
+    const at=t+hit.near,thick=Math.min(hit.far-hit.near,remain-hit.near)
+    passPlayers(at)
+    if(!seenWalls.has(hit.b)){seenWalls.add(hit.b);events.push({kind:'wall',b:hit.b,t:at,depth:thick})}
+    // a solid run of 2 m or more stops the shot; thinner cover is pierced
+    if(thick>=2-1e-3){limit=at;break}
+    t=at+Math.max(thick,1e-4)
+  }
+  for(const pl of players)if(pl.t<=limit+1e-6&&!seen.has(pl.q.id)){seen.add(pl.q.id);events.push({kind:'player',p:pl.q,t:pl.t})}
+  events.sort((a,b)=>a.t-b.t)
+  return {events,end:Math.min(limit,160),dilution:idx=>Math.max(.25,Math.pow(pierceDecay,idx))}
+}
 function chip(w,o,d,dist,dmg){for(const b of w.rocks)if(Math.abs(intersect(o,d,b)-dist)<.002){damageBlock(w,b,dmg);return}const hit=trace(o,d);if(hit&&Math.abs(hit.distance-dist)<.002)damageBlock(w,hit.block,dmg)}
 function nearby(world,p){const a=world.rocks.slice();for(let x=Math.floor(p.x)-1;x<=Math.floor(p.x)+1;x++)for(let z=Math.floor(p.z)-1;z<=Math.floor(p.z)+1;z++)for(let y=Math.floor(p.y)-2;y<=Math.floor(p.y)+3;y++){const b=cell(x,y,z);if(b)a.push(b)}return a}
 function groundAt(x,z){for(let y=19;y>=-4;y--)if(cell(Math.floor(x),y,Math.floor(z)))return y+1;return -3}
@@ -94,7 +151,7 @@ const cds=[14,9,7,12,16]
 const range=[[30,60,.75],[12,30,.55],[7,18,.35]]
 export function create(practice=false,options={}) {
   const world={practice,players:Object.create(null),fires:[],rocks:[],rounds:[],fields:[],time:0,events:[],winner:''}
-  Object.assign(world,{match:Math.random().toString(36).slice(2),voxel:true,court:options.map!=='sand',quakes:[],gone:[],control:!practice&&options.mode==='control',count:!practice&&Number.isInteger(options.count)?clamp(options.count,0,7):0,level:[0,1,2].includes(options.level)?options.level:1});activate(world)
+  Object.assign(world,{match:Math.random().toString(36).slice(2),voxel:true,court:options.map!=='sand',quakes:[],gone:[],control:!practice&&options.mode==='control',count:!practice&&Number.isInteger(options.count)?clamp(options.count,0,7):0,level:[0,1,2].includes(options.level)?options.level:1,infinite:!!(practice&&options.infinite)});activate(world)
  world.points=world.control?(world.voxel?world.geo.points:[{name:'A',x:-32,y:0,z:15},{name:'M',x:0,y:0,z:0},{name:'B',x:32,y:0,z:-15}]).map(a=>({...a,progress:0,owner:'',taking:'',clock:0})):[]
  if (practice) for (let i=0;i<3;i++) {
     const p=add(world,`bot${i}`,`移动靶 ${i+1}`,i,0,4)
@@ -183,8 +240,13 @@ export function move(world,p,i={}) {
   if(p.dead) return
   if(Number.isFinite(i.yaw)) p.yaw=i.yaw
   if(Number.isFinite(i.pitch)) p.pitch=clamp(i.pitch,-1.55,1.55)
-  p.aim=!p.channel&&!p.quick&&!!i.aim&&p.slot!==1&&!p.reload
+  // k7 (smart pistol, secondary slot) has no right-click scope; tracking stays.
+  const scoped=p.slot===2&&p.secondary!==1?false:!!i.aim
+  p.aim=!p.channel&&!p.quick&&scoped&&p.slot!==1&&!p.reload
   const blocks=nearby(world,p), {x,z,c,s}=wish(p,i)
+  // Sniper k3/k6: no movement penalty while cycling the bolt (reload>0); the
+  // animation, fire rate and ordinary ADS slow-down are untouched. k7 has no
+  // right-click scope but keeps its smart tracking.
   const speed=(p.aim?4:i.sprint?(p.slot===1&&p.blade===8?11.3:10):6.5)*(p.boost?1.12:1)*(p.bind?.48:p.slow?.72:p.chill?.78:1)*(p.surge?1.22:1)
   const face=!p.ground && contact(p,blocks,c,s)
   p.wall=0
@@ -233,7 +295,7 @@ export function move(world,p,i={}) {
   if(p.hook) {
     const a=eye(p),h=p.hook,dx=h.x-a.x,dy=h.y-a.y,dz=h.z-a.z
     const dist=Math.hypot(dx,dy,dz)||.001,dir={x:dx/dist,y:dy/dist,z:dz/dist}
-    if(dist<1.2||dist>26||solidDistance(world,a,dir)<dist-.1) p.hook=null
+    if(dist<1.2||dist>41||solidDistance(world,a,dir)<dist-.1) p.hook=null
     else {
       // Only change radial velocity: tangential momentum produces the swing.
       const radial=(p.vx*dx+p.vy*dy+p.vz*dz)/dist
@@ -258,7 +320,7 @@ function cast(world,p,i) {
   let blast;switch(p.hero) {
     case 0: p.armor=60; p.ward=3; break
     case 1:
-      if(t>25||t<1.2) return fail('25 米内没有可用锚点')
+      if(t>40||t<1.2) return fail('40 米内没有可用锚点')
       p.hook=along(origin,d,t);break
     case 2: {
       const v=wish(p,i), blocks=nearby(world,p)
@@ -325,6 +387,23 @@ function shoot(world,p,w) {
   const hits=new Map()
   for(let n=0;n<(w===2?10:1);n++) {
     const d=spreadDir({yaw:p.yaw+p.drift,pitch:clamp(p.pitch+p.rise,-1.55,1.55)},angle)
+    if(w===6){ // Heavy sniper k6: finite penetration, see heavyRay above.
+      // Each victim/cover already passed on this ray dilutes everything after
+      // it: first target 400, next 340, then 289, ... (floor 25%).
+      const ray=heavyRay(world,origin,d),dilute=ray.dilution;let passed=0;const pierced=new Set()
+      for(const ev of ray.events){
+        if(ev.kind==='player'){
+          const pt=along(origin,d,ev.t),head=pt.y-ev.p.y>=1.45
+          let dmg=damage[w]*dilute(passed++)
+          if(ev.p.wall&&ev.p.hero===0)dmg*=.9
+          const prior=hits.get(ev.p);hits.set(ev.p,{sum:(prior?.sum||0)+dmg,end:pt,head})
+        }else if(!ev.b.gone&&!pierced.has(ev.b)){
+          damageBlock(world,ev.b,damage[w]*dilute(passed++));pierced.add(ev.b)
+        }
+      }
+      world.events.push({type:'shot',id:p.id,...origin,tx:ray.end.x,ty:ray.end.y,tz:ray.end.z})
+      continue
+    }
     let target=null,dist=Math.min(160,solidDistance(world,origin,d))
     for(const q of Object.values(world.players)) {
       if(q===p||q.dead) continue
@@ -457,6 +536,7 @@ export function step(world,inputs={}) {
     }
     if(p.burn&&--p.burnTick<=0){p.burnTick=24;hurt(world,world.players[p.igniter],p,6);if(p.dead)continue}
     p.ward=decay(p.ward);p.boost=decay(p.boost)
+    if(world.infinite&&world.practice&&!p.bot){p.cd=0;p.ec=0;p.charges=2;p.ammo=mags[p.gun];p.side=12;p.rockAmmo=2;p.reload=0}
     if(!p.ward) p.armor=0
     const i=inputs[p.id]||{}
     if(p.bot) {

@@ -38,18 +38,19 @@ let lastMotion=0,lastSpeed=0,lockAt=0
    turn(x*gain,y*gain)
  })
 window.addEventListener('wheel',()=>{if(ready()&&!mobile())slot=(slot+(e.deltaY>0?2:1))%3})
-window.addEventListener('mousedown',e=>{if(!ready()||mobile())return;if(e.button===0){keys.add('fire');tap=true}if(e.button===2&&slot===1){parry=true;return}if(e.button===2)scope=cfg.adsMode==='切换'?!scope:true})
+window.addEventListener('mousedown',e=>{if(!ready()||mobile())return;if(e.button===0){keys.add('fire');tap=true}if(e.button===2&&slot===1){parry=true;return}if(e.button===2&&slot!==2)scope=cfg.adsMode==='切换'?!scope:true})
 window.addEventListener('mouseup',e=>{if(e.button===0)keys.delete('fire');if(e.button===2&&cfg.adsMode==='长按')scope=false})
 window.addEventListener('contextmenu',e=>e.preventDefault());document.addEventListener('pointerlockchange',reset);document.addEventListener('visibilitychange',reset);window.addEventListener('blur',reset);window.addEventListener('resize',reset)
 function joy(x,y){const b=$('stick').getBoundingClientRect(),r=b.width*.42,dx=x-b.left-b.width/2,dy=y-b.top-b.height/2,f=Math.max(r,Math.hypot(dx,dy));joyX=dx/f;joyZ=-dy/f;$('stick').firstChild.style.transform=`translate(${joyX*r}px,${-joyZ*r}px)`}
 $('hud').onpointerdown=e=>{
  if(!mobile()||paused()||e.target.closest('.settings,#kit'))return
- const x=e.clientX,y=e.clientY,a=e.target.dataset.action||(e.target.closest('#stick')?'joy':'look');e.preventDefault();$('hud').setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x,y,a});if(a==='joy')joy(x,y);if(a==='jump')jump=true;if(a==='pulse')pulse=true;if(a==='skill')skill=true;if(a==='fire')tap=true;if(a==='dash'&&cfg.sprintMode==='切换')runLatch=!runLatch;if(a==='aim'&&slot===1)parry=true;else if(a==='aim')scope=cfg.adsMode==='切换'?!scope:true;if(a==='swap')slot=slot===1?0:1;if(a==='side')slot=slot===2?0:2
+ const x=e.clientX,y=e.clientY,a=e.target.dataset.action||(e.target.closest('#stick')?'joy':'look');e.preventDefault();$('hud').setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x,y,a});if(a==='joy')joy(x,y);if(a==='jump')jump=true;if(a==='pulse')pulse=true;if(a==='skill')skill=true;if(a==='fire')tap=true;if(a==='dash'&&cfg.sprintMode==='切换')runLatch=!runLatch;if(a==='aim'&&slot===1)parry=true;else if(a==='aim'&&slot!==2)scope=cfg.adsMode==='切换'?!scope:true;if(a==='swap')slot=slot===1?0:1;if(a==='side')slot=slot===2?0:2
 }
 $('hud').onpointermove=e=>{const p=pointers.get(e.pointerId);if(!p)return;const x=e.clientX,y=e.clientY;if(p.a==='joy')joy(x,y);if(['look','fire','aim'].includes(p.a))turn(x-p.x,y-p.y,true);p.x=x;p.y=y}
 $('hud').onpointerup=$('hud').onpointercancel=$('hud').onlostpointercapture=e=>{if(pointers.get(e.pointerId)?.a==='joy'){joyX=joyZ=0;$('stick').firstChild.style.transform=''}if(pointers.get(e.pointerId)?.a==='aim'&&cfg.adsMode==='长按')scope=false;pointers.delete(e.pointerId)}
 export function sample(p,arena){
- $('resume').hidden=!!(mobile()||document.pointerLockElement||paused());if(slot===1)scope=false
+ $('resume').hidden=!!(mobile()||document.pointerLockElement||paused());if(slot===2)scope=false;$('aim').hidden=slot===2
+ if(slot===1)scope=false
  const on=!!ready(),x=mobile()?joyX:+keys.has('KeyD')-keys.has('KeyA'),z=mobile()?joyZ:+keys.has('KeyW')-keys.has('KeyS')
  sniping=slot===0&&(p.gun===3||p.gun===6)
  const run=cfg.sprintMode==='自动'?Math.hypot(x,z)>.86:cfg.sprintMode==='切换'?runLatch:pressed('dash')||keys.has('ShiftLeft')||keys.has('ShiftRight')
