@@ -107,6 +107,21 @@ function report(now){const sorted=frames.slice().sort((a,b)=>a-b),p95=sorted[Mat
 const correction={x:0,y:0,z:0};const prior=new Map(),eyeFrame={};let lastResize=-10000
 function beforeTick(p){let a=prior.get(p.id);if(!a){a={};prior.set(p.id,a)}a.x=p.x;a.y=p.y;a.z=p.z;a.dead=p.dead}
 function interpolate(p,out,t){const a=prior.get(p.id);if(!a||a.dead||p.dead||Math.abs(a.x-p.x)+Math.abs(a.y-p.y)+Math.abs(a.z-p.z)>1.8)return out;out.x=a.x+(p.x-a.x)*t;out.y=a.y+(p.y-a.y)*t;out.z=a.z+(p.z-a.z)*t;return out}
+// Interpolate only visual clocks. Never advance simulation ammo or cooldowns here.
+const clocks=new Map()
+function poseTime(key,raw,elapsed,subTick,offline){
+ if(!raw){clocks.delete(key);return 0}
+ const prev=clocks.get(key)
+ let value=raw
+ if(offline)value=Math.max(.00001,raw-subTick)
+ else if(prev&&raw<=prev.raw+.001){
+  const advance=Math.min(.1,elapsed*.001),predicted=prev.value-advance
+  const error=predicted-(raw-.025)
+  value=Math.max(.00001,Math.min(prev.value,predicted-Math.max(-advance*.25,Math.min(advance*.25,error*advance*6))))
+ }
+ if(!offline)clocks.set(key,{raw,value})
+ return value
+}
 function frame(now){requestAnimationFrame(frame)
  const elapsed=now-last;last=now;frames.push(elapsed);if(now-measure>=1000)report(now)
  if(!w||!me){view.preview(hero,weapon);return}
@@ -115,7 +130,12 @@ function frame(now){requestAnimationFrame(frame)
  me.yaw=yaw;me.pitch=pitch
  const blend=acc*.06,alpha=Math.max(0,Math.min(1,(now-at)/50)),players={...w.players};for(const [key,p] of Object.entries(players)){const q=history[key];if(local&&key!==id){players[key]=interpolate(p,{...p},blend);continue}if(key===id||!q||q.dead||p.dead)continue;const a=players[key]={...p};for(const c of ['x','y','z','pitch','yaw'])a[c]=q[c]+(p[c]-q[c])*alpha}
  opt.quality=cfg.quality==='自动'?quality:['低','中','高'].indexOf(cfg.quality);opt.scale=cfg.quality==='自动'?scale:1;opt.tilt=cfg.tilt;opt.recoil=({'关闭':0,'轻微':.44,'标准':1,'强':1.52})[cfg.recoil]??1;opt.punch=cfg.punch&&mobile()
- players[id]=interpolate(me,Object.assign(eyeFrame,me),blend);for(const k of ['x','y','z']){eyeFrame[k]+=correction[k];correction[k]*=Math.exp(-elapsed*.032)}view.render({...w,players},eyeFrame,events,opt);events.length=0;frameCount++
+ players[id]=interpolate(me,Object.assign(eyeFrame,me),blend);for(const k of ['x','y','z']){eyeFrame[k]+=correction[k];correction[k]*=Math.exp(-elapsed*.032)}if(!range.open&&!w.winner&&!me.dead){
+  eyeFrame.reload=poseTime('reload',me.reload,elapsed,acc*.001,local)
+  const ch=me.channel,remaining=poseTime('cast',ch?(ch.dur-ch.tick)/60:0,elapsed,acc*.001,local)
+  if(ch)eyeFrame.channel={...ch,tick:ch.dur-remaining*60}
+ }else clocks.clear()
+ view.render({...w,players},eyeFrame,events,opt);events.length=0;frameCount++
  $('optic').hidden=!(me.aim&&me.gun===0&&me.slot===0&&!me.dead);$('scope').hidden=!view.scoped();const box=$('autoLock'),target=players[me.tracking];box.hidden=true;if(me.slot===2&&!me.dead&&target&&!target.dead){const [x,y,z]=view.project(target);if(z<1&&z>0){box.hidden=false;box.style.left=x+'%';box.style.top=y+'%';box.style.color=me.scan>=.999?'#46ffce':'#ffcb5a';box.style.transform='translate(-50%,-50%) scale('+(1.5-me.scan*.5)+')'}}$('cross').classList.toggle('hip',me.gun===0&&me.slot===0&&!me.aim);const mark=me.slot===2?(me.secondary===1?'⊕':'·'):me.slot?'◇':me.gun===2?'◯':me.aim?'·':'+';if($('cross').textContent!==mark)$('cross').textContent=mark;$('hit').hidden=now>hitUntil;$('hurt').style.opacity=now<hurtUntil?1:0
 }
 requestAnimationFrame(frame)

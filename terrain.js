@@ -76,9 +76,9 @@ export function buildVoxel(T,scene,walls,court){
  let color=b.tag==='bed'?0x263043:soil?(y< -1?(court?0x435160:0x926144):stripe?(court?0x91c3c4:0xf2cf90):(court?0x647e90:0xd4a163)):crate?(court?0xe57a29:0xbe4227):roof||y===0?0x272936:y%6===4?(court?0x39d6ec:0x158787):edge?(court?0x405873:0x976346):tall&&y%6===3&&Math.abs(x+z)%4===1?0x27323a:court?0x8ca6b9:0xe0ad6e
  c.set(color).multiplyScalar(.87+.16*(.5+.5*Math.sin(b.k*127.6)))
  for(const [a,d,e,i,j,k,l,m,n] of faces){const other=v.grid.get(b.k+a*128+d*16384+e);if(other&&!other.gone)continue
- const h=P.length/3;for(const [u,r] of [[-1,-1],[1,-1],[1,1],[-1,1]]){P.push(b.x+(a+i*u+l*r)*.5,b.y+(d+j*u+m*r)*.5,b.z+(e+k*u+n*r)*.5);N.push(a,d,e);C.push(c.r,c.g,c.b)}I.push(h,h+1,h+2,h,h+2,h+3)} }
+ const h=P.length/3;for(const [u,r] of [[-1,-1],[1,-1],[1,1],[-1,1]]){P.push(b.x+(a+i*u+l*r)*.5,b.y+(d+j*u+m*r)*.5,b.z+(e+k*u+n*r)*.5);N.push(a,d,e);const outside=b.k+a*128+d*16384+e,du=(i*128+j*16384+k)*u,dv=(l*128+m*16384+n)*r,solid=id=>{const z=v.grid.get(id);return z&&!z.gone?1:0},ao=1-.16*(solid(outside+du)+solid(outside+dv))-.095*solid(outside+du+dv);C.push(c.r*ao,c.g*ao,c.b*ao)}I.push(h,h+1,h+2,h,h+2,h+3)} }
  const g=new T.BufferGeometry();for(const [name,arr] of [['position',P],['color',C],['normal',N]])g.setAttribute(name,new T.Float32BufferAttribute(arr,3));g.setIndex(I)
- let mesh=meshes.get(id);if(mesh){mesh.geometry.dispose();mesh.geometry=g}else{mesh=new T.Mesh(g,mat);meshes.set(id,mesh);scene.add(mesh)}mesh.visible=!!I.length}
+ let mesh=meshes.get(id);if(mesh){mesh.geometry.dispose();mesh.geometry=g}else{mesh=new T.Mesh(g,mat);mesh.castShadow=mesh.receiveShadow=true;meshes.set(id,mesh);scene.add(mesh)}mesh.visible=!!I.length}
  for(let x=-6;x<=5;x++)for(let z=-5;z<=4;z++)rebuild(x*128+z+50);v.live=true;v.dirty.clear();v.bits=[]
  const dust=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshLambertMaterial({color:court?0x91afbd:0xc49053}),150),o=new T.Object3D(),particles=[];dust.frustumCulled=false;dust.count=0;scene.add(dust)
  const markers=pointsFor(court).map(p=>{const m=new T.Mesh(new T.RingGeometry(4.25,4.42,48),new T.MeshBasicMaterial({color:p.name==='M'?0xffcc41:p.name==='A'?0x45ffe2:0xff613a,side:T.DoubleSide}));m.rotation.x=-Math.PI/2;scene.add(m);return m})
